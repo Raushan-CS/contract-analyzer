@@ -1,5 +1,12 @@
 # 📄 Intelligent Contract Analyzer & Risk Scorer
 
+### 🔗 **[Live Demo → raushan-cs-contract-analyzer.streamlit.app](https://raushan-cs-contract-analyzer.streamlit.app/)**
+
+[![Open in Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://raushan-cs-contract-analyzer.streamlit.app/)
+
+> The app is hosted on Streamlit Community Cloud's free tier, so it may take a
+> few seconds to wake from sleep on the first visit.
+
 > Upload a contract → get an AI risk score, flagged dangerous clauses, missing
 > standard protections, plain-English explanations, a grounded Q&A chat, and a
 > shareable PDF report — in seconds.
