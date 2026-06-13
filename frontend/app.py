@@ -23,47 +23,66 @@ from backend.embedder import index_chunks  # noqa: E402
 from backend.parser import chunk_text, extract_text_from_pdf  # noqa: E402
 from backend.rag import answer_question  # noqa: E402
 from backend.report import build_report_pdf  # noqa: E402
+from frontend import ui  # noqa: E402
 
-st.set_page_config(page_title="Contract Analyzer & Risk Scorer", page_icon="📄", layout="wide")
+st.set_page_config(
+    page_title="Contract Analyzer & Risk Scorer",
+    page_icon="📄",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+ui.inject_css()
 
 # ---------------------------------------------------------------------------
 # Session state
 # ---------------------------------------------------------------------------
-if "analysis" not in st.session_state:
-    st.session_state.analysis = None
-if "clause_summaries" not in st.session_state:
-    st.session_state.clause_summaries = []
-if "chat_history" not in st.session_state:
-    st.session_state.chat_history = []  # list of {"role", "content"}
-if "doc_name" not in st.session_state:
-    st.session_state.doc_name = "Contract"
-
-
-def _risk_badge(color: str, score: int) -> str:
-    hexes = {"green": "#22a522", "yellow": "#d9a400", "red": "#cc1a1a"}
-    return (
-        f"<div style='display:inline-block;padding:10px 18px;border-radius:8px;"
-        f"background:{hexes.get(color, '#666')};color:white;font-size:22px;"
-        f"font-weight:700;'>Risk Score: {score}/100 — {color.upper()}</div>"
-    )
+_DEFAULTS = {
+    "analysis": None,
+    "clause_summaries": [],
+    "chat_history": [],          # list of {"role", "content"}
+    "doc_name": "Contract",
+    "chunks_indexed": 0,
+}
+for _key, _val in _DEFAULTS.items():
+    st.session_state.setdefault(_key, _val)
 
 
 # ---------------------------------------------------------------------------
 # Sidebar: upload / input
 # ---------------------------------------------------------------------------
 with st.sidebar:
-    st.header("📄 Upload Contract")
+    st.markdown("#### 📄 Document")
+    st.caption("Upload a contract or paste its text to begin.")
 
     if not GEMINI_API_KEY:
-        st.error("GEMINI_API_KEY is not set. Add it to your .env file or Streamlit secrets.")
+        st.error("GEMINI_API_KEY not set. Add it to `.env` or Streamlit secrets.")
 
-    uploaded = st.file_uploader("Upload a PDF", type=["pdf"])
-    pasted = st.text_area("...or paste contract text", height=200)
+    input_mode = st.radio(
+        "Input method", ["Upload PDF", "Paste text"], horizontal=True, label_visibility="collapsed"
+    )
 
-    analyze_clicked = st.button("🔍 Analyze Contract", type="primary", use_container_width=True)
+    uploaded = None
+    pasted = ""
+    if input_mode == "Upload PDF":
+        uploaded = st.file_uploader("Drop a PDF here", type=["pdf"], label_visibility="collapsed")
+    else:
+        pasted = st.text_area(
+            "Contract text", height=420, placeholder="Paste the full contract text here...",
+            label_visibility="collapsed",
+        )
 
-    st.markdown("---")
-    st.caption("Powered by Gemini 1.5 Flash + ChromaDB")
+    analyze_clicked = st.button("🔍  Analyze Contract", type="primary", use_container_width=True)
+
+    if st.session_state.analysis is not None:
+        if st.button("↺  Clear & start over", use_container_width=True):
+            for _key, _val in _DEFAULTS.items():
+                st.session_state[_key] = _val
+            st.rerun()
+
+    st.markdown("<div style='height:12px'></div>", unsafe_allow_html=True)
+    st.divider()
+    st.caption("Powered by Google Gemini + ChromaDB")
+    st.caption("⚖️ Informational only — not legal advice.")
 
 
 # ---------------------------------------------------------------------------
@@ -88,90 +107,122 @@ if analyze_clicked:
                     st.error("No extractable text found in the input.")
                 else:
                     chunks = chunk_text(contract_text)
-                    index_chunks(chunks)
+                    st.session_state.chunks_indexed = index_chunks(chunks)
                     analysis = analyze_contract(contract_text)
                     analysis["title"] = st.session_state.doc_name
                     st.session_state.analysis = analysis
                     st.session_state.clause_summaries = summarize_clauses(chunks)
                     st.session_state.chat_history = []  # reset chat for new doc
-                    st.success(f"Analyzed and indexed {len(chunks)} clause chunks.")
             except Exception as exc:  # surface API/errors in the UI
                 st.error(f"Analysis failed: {exc}")
 
 
 # ---------------------------------------------------------------------------
-# Main area: results
+# Main area
 # ---------------------------------------------------------------------------
-st.title("Intelligent Contract Analyzer & Risk Scorer")
+ui.header()
 
 analysis = st.session_state.analysis
 
 if analysis is None:
-    st.info("Upload a PDF or paste contract text in the sidebar, then click **Analyze Contract**.")
+    st.markdown(ui.empty_state(), unsafe_allow_html=True)
 else:
-    st.markdown(_risk_badge(analysis["risk_color"], analysis["risk_score"]), unsafe_allow_html=True)
-    st.markdown("### Summary")
-    st.write(analysis["summary"])
+    risky = analysis["risky_clauses"]
+    missing = analysis["missing_clauses"]
 
-    col1, col2 = st.columns(2)
-
-    with col1:
-        st.markdown("### ⚠️ Risky Clauses")
-        if not analysis["risky_clauses"]:
-            st.write("None identified.")
-        for rc in analysis["risky_clauses"]:
-            risk = (rc.get("risk") or "").lower()
-            icon = {"high": "🔴", "medium": "🟡", "low": "🟢"}.get(risk, "⚪")
-            with st.expander(f"{icon} {rc.get('clause', 'Clause')} — {rc.get('category', '')}"):
-                st.write(rc.get("explanation", ""))
-
-    with col2:
-        st.markdown("### 📋 Missing Standard Clauses")
-        if not analysis["missing_clauses"]:
-            st.success("All standard clauses appear to be present.")
-        for m in analysis["missing_clauses"]:
-            st.write(f"- {m}")
-
-    # Clause-by-clause plain-English summaries
-    if st.session_state.clause_summaries:
-        st.markdown("### 🧾 Clause-by-Clause Plain English")
-        for cs in st.session_state.clause_summaries:
-            with st.expander(f"Clause {cs['clause_number']}"):
-                if cs.get("summary"):
-                    st.markdown(f"**Plain English:** {cs['summary']}")
-                st.caption(cs["text"][:1200] + ("..." if len(cs["text"]) > 1200 else ""))
-
-    # Export PDF report
-    st.markdown("### 📥 Export")
-    pdf_bytes = build_report_pdf(analysis, contract_title=st.session_state.doc_name)
-    st.download_button(
-        "Download PDF Report",
-        data=pdf_bytes,
-        file_name="contract_report.pdf",
-        mime="application/pdf",
+    # Hero: gauge + summary
+    st.markdown(
+        ui.score_hero(
+            analysis["risk_score"], analysis["risk_color"],
+            st.session_state.doc_name, analysis["summary"],
+        ),
+        unsafe_allow_html=True,
     )
 
-    # -----------------------------------------------------------------------
-    # RAG chat
-    # -----------------------------------------------------------------------
-    st.markdown("---")
-    st.markdown("### 💬 Ask about this contract")
+    # Stat tiles
+    st.markdown(
+        ui.stat_tiles(len(risky), len(missing), st.session_state.chunks_indexed),
+        unsafe_allow_html=True,
+    )
 
-    for msg in st.session_state.chat_history:
-        with st.chat_message(msg["role"]):
-            st.write(msg["content"])
+    # Tabbed detail
+    tab_risk, tab_missing, tab_clauses, tab_chat = st.tabs(
+        ["⚠️ Risky Clauses", "📋 Missing Clauses", "🧾 Clause Summaries", "💬 Ask AI"]
+    )
 
-    question = st.chat_input("e.g. What happens if I breach this contract?")
-    if question:
-        st.session_state.chat_history.append({"role": "user", "content": question})
-        with st.chat_message("user"):
-            st.write(question)
-        with st.chat_message("assistant"):
-            with st.spinner("Searching the contract..."):
-                try:
-                    result = answer_question(question)
-                    answer = result["answer"]
-                except Exception as exc:
-                    answer = f"Error: {exc}"
-                st.write(answer)
-        st.session_state.chat_history.append({"role": "assistant", "content": answer})
+    with tab_risk:
+        if not risky:
+            st.markdown("<p style='color:#6b7280'>No risky clauses identified.</p>", unsafe_allow_html=True)
+        for rc in risky:
+            st.markdown(
+                ui.finding_card(
+                    rc.get("clause", "Clause"), rc.get("category", ""),
+                    rc.get("risk", ""), rc.get("explanation", ""),
+                ),
+                unsafe_allow_html=True,
+            )
+
+    with tab_missing:
+        if not missing:
+            st.markdown(ui.all_present(), unsafe_allow_html=True)
+        for m in missing:
+            st.markdown(ui.missing_item(m), unsafe_allow_html=True)
+
+    with tab_clauses:
+        if not st.session_state.clause_summaries:
+            st.markdown("<p style='color:#6b7280'>No clause summaries available.</p>", unsafe_allow_html=True)
+        for cs in st.session_state.clause_summaries:
+            with st.expander(f"Section {cs['clause_number'] + 1}"):
+                if cs.get("summary"):
+                    st.markdown(f"**Plain English.** {cs['summary']}")
+                st.caption(cs["text"][:1200] + ("..." if len(cs["text"]) > 1200 else ""))
+
+    with tab_chat:
+        st.markdown(
+            "<p class='section-label'>Ask anything about this contract</p>", unsafe_allow_html=True
+        )
+        # Render history
+        for msg in st.session_state.chat_history:
+            with st.chat_message(msg["role"], avatar="🧑‍💼" if msg["role"] == "user" else "🤖"):
+                st.write(msg["content"])
+
+        if not st.session_state.chat_history:
+            st.markdown(
+                "<p style='color:#9ca3af;font-size:13.5px'>Try: "
+                "<i>“What happens if I breach this contract?”</i> or "
+                "<i>“Can the client terminate without notice?”</i></p>",
+                unsafe_allow_html=True,
+            )
+
+        question = st.chat_input("Ask about this contract…")
+        if question:
+            st.session_state.chat_history.append({"role": "user", "content": question})
+            with st.chat_message("user", avatar="🧑‍💼"):
+                st.write(question)
+            with st.chat_message("assistant", avatar="🤖"):
+                with st.spinner("Searching the contract…"):
+                    try:
+                        answer = answer_question(question)["answer"]
+                    except Exception as exc:
+                        answer = f"Error: {exc}"
+                    st.write(answer)
+            st.session_state.chat_history.append({"role": "assistant", "content": answer})
+
+    # Export — anchored below the tabs
+    st.divider()
+    col_a, col_b = st.columns([3, 1])
+    with col_a:
+        st.markdown(
+            "<p style='color:#6b7280;font-size:13.5px;margin-top:8px'>"
+            "Download a formatted PDF report of this analysis to share or archive.</p>",
+            unsafe_allow_html=True,
+        )
+    with col_b:
+        pdf_bytes = build_report_pdf(analysis, contract_title=st.session_state.doc_name)
+        st.download_button(
+            "📥  Download Report",
+            data=pdf_bytes,
+            file_name="contract_report.pdf",
+            mime="application/pdf",
+            use_container_width=True,
+        )

@@ -17,7 +17,7 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 # Model identifiers. The spec named gemini-1.5-flash / models/embedding-001,
 # but those were retired from the public API; these are the current free-tier
 # equivalents. Override via env if you have access to others.
-GENERATION_MODEL = os.getenv("GEMINI_GEN_MODEL", "gemini-2.0-flash").strip()
+GENERATION_MODEL = os.getenv("GEMINI_GEN_MODEL", "gemini-2.5-flash").strip()
 EMBEDDING_MODEL = os.getenv("GEMINI_EMBED_MODEL", "models/gemini-embedding-001").strip()
 
 # ChromaDB.
