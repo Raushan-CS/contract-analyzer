@@ -1,0 +1,10 @@
+fastapi
+uvicorn[standard]
+streamlit
+google-generativeai
+chromadb
+PyMuPDF
+python-dotenv
+python-multipart
+pydantic
+requests
