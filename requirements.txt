@@ -4,6 +4,7 @@ streamlit
 google-generativeai
 chromadb
 PyMuPDF
+python-docx
 python-dotenv
 python-multipart
 pydantic

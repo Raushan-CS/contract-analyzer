@@ -20,7 +20,7 @@ if _PROJECT_ROOT not in sys.path:
 from backend.analyzer import analyze_contract, summarize_clauses  # noqa: E402
 from backend.config import GEMINI_API_KEY  # noqa: E402
 from backend.embedder import index_chunks  # noqa: E402
-from backend.parser import chunk_text, extract_text_from_pdf  # noqa: E402
+from backend.parser import chunk_text, extract_text  # noqa: E402
 from backend.rag import answer_question  # noqa: E402
 from backend.report import build_report_pdf  # noqa: E402
 from frontend import ui  # noqa: E402
@@ -58,13 +58,17 @@ with st.sidebar:
         st.error("GEMINI_API_KEY not set. Add it to `.env` or Streamlit secrets.")
 
     input_mode = st.radio(
-        "Input method", ["Upload PDF", "Paste text"], horizontal=True, label_visibility="collapsed"
+        "Input method", ["Upload file", "Paste text"], horizontal=True, label_visibility="collapsed"
     )
 
     uploaded = None
     pasted = ""
-    if input_mode == "Upload PDF":
-        uploaded = st.file_uploader("Drop a PDF here", type=["pdf"], label_visibility="collapsed")
+    if input_mode == "Upload file":
+        uploaded = st.file_uploader(
+            "Drop a PDF, DOCX, or TXT file here",
+            type=["pdf", "docx", "txt"],
+            label_visibility="collapsed",
+        )
     else:
         pasted = st.text_area(
             "Contract text", height=420, placeholder="Paste the full contract text here...",
@@ -97,7 +101,7 @@ if analyze_clicked:
         with st.spinner("Extracting, embedding, and analyzing the contract..."):
             try:
                 if uploaded is not None:
-                    contract_text = extract_text_from_pdf(uploaded.read())
+                    contract_text = extract_text(uploaded.read(), uploaded.name)
                     st.session_state.doc_name = uploaded.name
                 else:
                     contract_text = pasted

@@ -20,7 +20,7 @@ from pydantic import BaseModel
 
 from backend.analyzer import analyze_contract, summarize_clauses
 from backend.embedder import index_chunks
-from backend.parser import chunk_text, extract_text_from_pdf
+from backend.parser import chunk_text, extract_text
 from backend.rag import answer_question
 from backend.report import build_report_pdf
 
@@ -57,14 +57,17 @@ async def analyze(
     file: Optional[UploadFile] = File(default=None),
     text: Optional[str] = Form(default=None),
 ) -> AnalyzeResponse:
-    """Analyze an uploaded PDF or pasted contract text."""
+    """Analyze an uploaded PDF/DOCX/TXT file or pasted contract text."""
     if file is not None:
         raw = await file.read()
-        contract_text = extract_text_from_pdf(raw)
+        try:
+            contract_text = extract_text(raw, file.filename or "")
+        except ValueError as exc:
+            raise HTTPException(status_code=415, detail=str(exc))
     elif text:
         contract_text = text
     else:
-        raise HTTPException(status_code=400, detail="Provide a PDF file or contract text.")
+        raise HTTPException(status_code=400, detail="Provide a file or contract text.")
 
     if not contract_text.strip():
         raise HTTPException(status_code=422, detail="No extractable text found in the input.")
